@@ -29,8 +29,6 @@ x_50_ac        = x_50        - mean(x_50);
 % =========================================================================
 % 4. SUMADOR ANALÓGICO (GANANCIAS)
 % =========================================================================
-% Multitono: ganancia 0.5
-% Seno 50 Hz: ganancia 1
 x_sum = 0.5*x_multitono_ac + 1.0*x_50_ac;
 
 % =========================================================================
@@ -50,9 +48,9 @@ a_comb = 1;
 y_comb = filter(b_comb, a_comb, x_5v);
 
 % =========================================================================
-% 7. FILTRO PASA BAJO (50 Hz)
+% 7. FILTRO PASA BAJO (50 Hz) – ORDEN 3
 % =========================================================================
-[b_lp, a_lp] = butter(4, 55/(fs/2), 'low');
+[b_lp, a_lp] = butter(3, 55/(fs/2), 'low');
 y_lp = filtfilt(b_lp, a_lp, y_comb);
 
 % =========================================================================
@@ -68,69 +66,52 @@ Xcomb  = fft(y_comb);
 Xlp    = fft(y_lp);
 
 % =========================================================================
-% 9. GRÁFICAS – TODAS EN UNA SOLA VENTANA
+% 9. GRÁFICAS
 % =========================================================================
 figure('Position',[50 50 1400 900])
 
-% Multitono original
 subplot(5,2,1)
 plot(t(1:800), x_multitono(1:800),'k'); grid on
 title('Multitono original (offset 3 V)')
-ylabel('Voltaje [V]')
 
 subplot(5,2,2)
 plot(f(1:N/2), abs(Xmulti(1:N/2))/N,'k'); grid on
 xlim([0 600])
-title('Espectro Multitono')
 
-% Seno 50 Hz
 subplot(5,2,3)
 plot(t(1:800), x_50(1:800),'b'); grid on
-title('Seno 50 Hz (offset 0 V)')
-ylabel('Voltaje [V]')
+title('Seno 50 Hz')
 
 subplot(5,2,4)
 plot(f(1:N/2), abs(X50(1:N/2))/N,'b'); grid on
 xlim([0 600])
-title('Espectro Seno 50 Hz')
 
-% Suma acondicionada
 subplot(5,2,5)
 plot(t(1:800), x_5v(1:800),'m'); grid on
 title('Suma acondicionada (0–5 V)')
-ylabel('Voltaje [V]')
 
 subplot(5,2,6)
 plot(f(1:N/2), abs(Xsum(1:N/2))/N,'m'); grid on
 xlim([0 600])
-title('Espectro de la suma')
 
-% Filtro de peine
 subplot(5,2,7)
 plot(t(1:800), y_comb(1:800),'r'); grid on
-title('Salida filtro de peine')
-ylabel('Voltaje [V]')
+title('Filtro de peine')
 
 subplot(5,2,8)
 plot(f(1:N/2), abs(Xcomb(1:N/2))/N,'r'); grid on
 xlim([0 600])
-title('Espectro filtro de peine')
 
-% Pasa bajo
 subplot(5,2,9)
 plot(t(1:800), y_lp(1:800),'g'); grid on
-title('Salida filtro pasa bajo (50 Hz)')
-xlabel('Tiempo [s]')
-ylabel('Voltaje [V]')
+title('Salida pasa bajo (3er orden)')
 
 subplot(5,2,10)
 plot(f(1:N/2), abs(Xlp(1:N/2))/N,'g'); grid on
 xlim([0 600])
-title('Espectro final (50 Hz)')
-xlabel('Frecuencia [Hz]')
 
 % =========================================================================
-% 10. IMPRESIÓN DE COEFICIENTES PARA ARDUINO
+% 10. COEFICIENTES PARA ARDUINO
 % =========================================================================
 disp('=================================================')
 disp('COEFICIENTES PARA IMPLEMENTACIÓN EN ARDUINO')
@@ -142,7 +123,7 @@ disp(b_comb)
 disp('a_comb = ')
 disp(a_comb)
 
-disp('--- FILTRO PASA BAJO BUTTERWORTH 4° ORDEN ---')
+disp('--- FILTRO PASA BAJO BUTTERWORTH 3° ORDEN ---')
 disp('b_lp = ')
 disp(b_lp)
 disp('a_lp = ')
