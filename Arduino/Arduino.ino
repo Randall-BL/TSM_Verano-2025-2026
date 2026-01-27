@@ -1,77 +1,115 @@
 /*
- * Proyecto Taller de Señales Mixtas - Versión Final con PWM
- * Frecuencia de Muestreo: 2500 Hz
- * Filtros: Peine (Notch 100Hz) y Pasabanda Cascada (50Hz)
+ * Proyecto Taller de Señales Mixtas - Versión Final
+ * fs = 2500 Hz
+ * Filtro de Peine (100 Hz) + Pasa Bajo Butterworth 4º orden (50 Hz)
+ * Coeficientes obtenidos desde Octave
  */
 
 #define FS 2500
 #define ADC_PIN A0
-#define PWM_PIN 3         // Pin para la salida analógica (PWM)
-#define OFFSET 335        // Ajustar según el centro de tu señal real
-#define OFFSET_PWM 128    // Punto medio del PWM (0-255) para que la señal oscile en 2.5V
+#define PWM_PIN 3
 
-// --- FILTRO DE PEINE ---
-#define M 25              // Ajustado: 2500Hz / 100Hz = 25 muestras
-float buffer_comb[M];
-int index_comb = 0;
+#define OFFSET_ADC 335     // Offset ADC (ajustar experimentalmente)
+#define OFFSET_PWM 128     // Centro del PWM (2.5 V aprox)
 
-// --- COEFICIENTES FILTROS IIR ---
-// LPF
-const float b0_lp = 0.086130, b1_lp = 0.000000, a1_lp = -0.913870; 
-// HPF
-const float b0_hp = 0.876139, b1_hp = -0.876139, a1_hp = -0.752278;
+// ================= FILTRO DE PEINE =================
+#define M 25               // fs / 100 Hz = 25
+float comb_buffer[M];
+int comb_index = 0;
 
-float w_lp_prev = 0, w_hp_prev = 0;
+// ================= FILTRO PASA BAJO 4º ORDEN =================
+// Coeficientes desde Octave
+const float b_lp[5] = {
+  2.0580e-07,
+  8.2320e-07,
+  1.2348e-06,
+  8.2320e-07,
+  2.0580e-07
+};
+
+const float a_lp[5] = {
+  1.0000,
+ -3.8871,
+  5.6677,
+ -3.6738,
+  0.8932
+};
+
+// Estados del filtro
+float x_lp[5] = {0,0,0,0,0};
+float y_lp[5] = {0,0,0,0,0};
+
 unsigned long Ts_us;
 
 void setup() {
   Serial.begin(115200);
-  pinMode(PWM_PIN, OUTPUT); // Configurar salida PWM
-  
+  pinMode(PWM_PIN, OUTPUT);
+
   Ts_us = 1000000UL / FS;
-  for (int i = 0; i < M; i++) buffer_comb[i] = 0;
+
+  // Inicializar buffers
+  for (int i = 0; i < M; i++) comb_buffer[i] = 0;
 }
 
 void loop() {
   static unsigned long t0 = 0;
+
   if (micros() - t0 >= Ts_us) {
     t0 += Ts_us;
 
-    // 1. ADQUISICIÓN
-    float x = (float)(analogRead(ADC_PIN) - OFFSET);
+    // =================================================
+    // 1. ADQUISICIÓN ADC
+    // =================================================
+    float x = (float)(analogRead(ADC_PIN) - OFFSET_ADC);
 
-    // 2. FILTRO DE PEINE
-    float x_delayed = buffer_comb[index_comb];
-    float y_comb = (x_delayed - x); 
-    buffer_comb[index_comb] = x;
-    index_comb = (index_comb + 1) % M;
+    // =================================================
+    // 2. FILTRO DE PEINE (NOTCH 100 Hz)
+    // y[n] = x[n-M] - x[n]
+    // =================================================
+    float x_delayed = comb_buffer[comb_index];
+    float y_comb = x_delayed - x;
 
-    // 3. FILTRO PASABANDA EN CASCADA (50Hz)
-    float w_lp = x - (a1_lp * w_lp_prev);
-    float y_lp = b0_lp * w_lp; 
-    w_lp_prev = w_lp;
+    comb_buffer[comb_index] = x;
+    comb_index = (comb_index + 1) % M;
 
-    float w_hp = y_lp - (a1_hp * w_hp_prev);
-    float y_final = ((b0_hp * w_hp) + (b1_hp * w_hp_prev));
-    w_hp_prev = w_hp;
+    // =================================================
+    // 3. FILTRO PASA BAJO 4º ORDEN (FORMA DIRECTA I)
+    // =================================================
+    // Desplazar muestras
+    for (int i = 4; i > 0; i--) {
+      x_lp[i] = x_lp[i-1];
+      y_lp[i] = y_lp[i-1];
+    }
 
-    // 4. SALIDA PWM (Conversión de float a 0-255)
-    // El multiplicador (2.0) es una ganancia para que la señal se vea más grande. 
-    // Ajusta ese valor según necesites.
+    x_lp[0] = y_comb;
+
+    // Ecuación del filtro
+    y_lp[0] =
+        b_lp[0]*x_lp[0] +
+        b_lp[1]*x_lp[1] +
+        b_lp[2]*x_lp[2] +
+        b_lp[3]*x_lp[3] +
+        b_lp[4]*x_lp[4]
+      - a_lp[1]*y_lp[1]
+      - a_lp[2]*y_lp[2]
+      - a_lp[3]*y_lp[3]
+      - a_lp[4]*y_lp[4];
+
+    float y_final = y_lp[0];
+
+    // =================================================
+    // 4. SALIDA PWM
+    // =================================================
     int pwm_val = (int)(y_final * 2.0) + OFFSET_PWM;
 
-    // Limitador (Saturación) para no salir del rango 0-255
     if (pwm_val > 255) pwm_val = 255;
     if (pwm_val < 0)   pwm_val = 0;
 
     analogWrite(PWM_PIN, pwm_val);
 
-    // 5. VISUALIZACIÓN SERIAL
-    //Serial.print(x);      // Azul
-    //Serial.print(",");
-    //Serial.print(y_comb); // Rojo
-    //Serial.print(",");
-    //Serial.println(y_final); // Verde
+    // =================================================
+    // 5. MONITOREO SERIAL
+    // =================================================
     Serial.println(y_final);
   }
 }
