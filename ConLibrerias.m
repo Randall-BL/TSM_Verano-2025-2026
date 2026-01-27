@@ -1,336 +1,149 @@
 % =========================================================================
-% Proyecto TDM - Análisis de Señal Multitono con Filtros Digitales
-% Usando pkg signal y pkg control
+% Proyecto TDM – Simulación completa con coeficientes para Arduino
+% Multitono + 50 Hz | Acondicionamiento 0–5 V
 % =========================================================================
 clear all; close all; clc;
-
-% Cargar paquetes necesarios
 pkg load signal;
-pkg load control;
 
 % =========================================================================
-% 1. PARÁMETROS Y GENERACIÓN DE SEÑAL MULTITONO
+% 1. PARÁMETROS
 % =========================================================================
-fs = 8000;              % Frecuencia de muestreo (Hz) - cumple Nyquist
-t = 0:1/fs:1;          % Vector de tiempo (1 segundo)
-
-% Frecuencias base del multitono
-f1 = 50;   % Hz
-f2 = 100;  % Hz
-f3 = 150;  % Hz
-f4 = 200;  % Hz
-f5 = 250;  % Hz
-
-% Señal multitono: y = sin(2πf1t) + sin(2πf2t) + ... + sin(2πf5t)
-x_multitono = sin(2*pi*f1*t) + sin(2*pi*f2*t) + sin(2*pi*f3*t) + ...
-              sin(2*pi*f4*t) + sin(2*pi*f5*t);
-
-% Señal senoidal adicional: 1V, 0 offset, frecuencia = múltiplo de 50 (NO múltiplo de 100)
-% Usamos 150 Hz (múltiplo de 50, pero NO de 100)
-f_seno = 50;  % Hz - Cambia este valor a 50, 150, 250, 350, etc. (NO 100, 200, 300, 400)
-A_seno = 1;    % Amplitud 1V
-offset = 0;    % Offset 0
-
-x_seno = A_seno * sin(2*pi*f_seno*t) + offset;
-
-% SEÑAL DE ENTRADA FINAL = MULTITONO + SENOIDAL
-x = x_multitono + x_seno;
+fs = 8000;
+t = 0:1/fs:1;
 
 % =========================================================================
-% 2. VISUALIZACIÓN DE SEÑAL ORIGINAL
+% 2. SEÑALES ORIGINALES (REALES)
 % =========================================================================
-figure('Position', [100, 100, 1400, 900]);
+f_multi = [100 200 300 400 500];
+x_multitono = 0.25 * sum(sin(2*pi*f_multi'.*t),1) + 3;   % 500 mVpp + offset 3 V
 
-subplot(4,3,1);
-plot(t(1:800), x(1:800), 'b', 'LineWidth', 1.5);
-grid on;
-title(sprintf('Señal de Entrada: Multitono + Seno %.0fHz (primeros 100ms)', f_seno));
-xlabel('Tiempo (s)');
-ylabel('Amplitud');
-
-% FFT de la señal original
-N = length(x);
-X = fft(x);
-f = (0:N-1)*(fs/N);
-
-subplot(4,3,2);
-plot(f(1:N/2), abs(X(1:N/2))/N, 'b', 'LineWidth', 1.5);
-grid on;
-title(sprintf('Espectro - Señal Original (con componente %.0fHz)', f_seno));
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud');
-xlim([0 300]);
+f_seno = 50;
+x_50 = 0.5 * sin(2*pi*f_seno*t);                        % 1 Vpp, offset 0 V
 
 % =========================================================================
-% 3. FILTRO DE PEINE (Comb Filter) - Método Manual
+% 3. ELIMINACIÓN DE OFFSET (AC COUPLING)
 % =========================================================================
-% El filtro de peine elimina múltiplos de 100Hz
-f0_comb = 100;  % Frecuencia fundamental a eliminar (Hz)
-M = round(fs/f0_comb);  % Retardo en muestras
+x_multitono_ac = x_multitono - mean(x_multitono);
+x_50_ac        = x_50        - mean(x_50);
 
-% Coeficientes del filtro de peine: H(z) = 1 - z^(-M)
-b_comb = [1, zeros(1, M-1), -1];
+% =========================================================================
+% 4. SUMADOR ANALÓGICO (GANANCIAS)
+% =========================================================================
+% Multitono: ganancia 0.5
+% Seno 50 Hz: ganancia 1
+x_sum = 0.5*x_multitono_ac + 1.0*x_50_ac;
+
+% =========================================================================
+% 5. OFFSET COMÚN + SATURACIÓN 0–5 V
+% =========================================================================
+x_5v = x_sum + 2.5;
+x_5v(x_5v > 5) = 5;
+x_5v(x_5v < 0) = 0;
+
+% =========================================================================
+% 6. FILTRO DE PEINE
+% =========================================================================
+M = fs/100;
+b_comb = 0.5 * [1 zeros(1,M-1) -1];
 a_comb = 1;
 
-% Aplicar filtro de peine
-y_comb = filter(b_comb, a_comb, x);
-
-subplot(4,3,4);
-plot(t(1:800), y_comb(1:800), 'r', 'LineWidth', 1.5);
-grid on;
-title('Filtro de Peine (elimina múltiplos de 100Hz)');
-xlabel('Tiempo (s)');
-ylabel('Amplitud');
-
-% FFT del filtro de peine
-Y_comb = fft(y_comb);
-
-subplot(4,3,5);
-plot(f(1:N/2), abs(Y_comb(1:N/2))/N, 'r', 'LineWidth', 1.5);
-grid on;
-title('Espectro - Sin armónicos de 100Hz');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud');
-xlim([0 300]);
-
-% Respuesta en frecuencia del filtro de peine
-[H_comb, w_comb] = freqz(b_comb, a_comb, 1024, fs);
-
-subplot(4,3,6);
-plot(w_comb, 20*log10(abs(H_comb)), 'r', 'LineWidth', 1.5);
-grid on;
-title('Respuesta en Frecuencia - Filtro Peine');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud (dB)');
-xlim([0 400]);
+y_comb = filter(b_comb, a_comb, x_5v);
 
 % =========================================================================
-% 4. FILTRO PASABANDA PARA 50Hz (usando pkg signal)
+% 7. FILTRO PASA BAJO (50 Hz)
 % =========================================================================
-% Diseño de filtro pasabanda Butterworth orden 4
-fc_low = 45;    % Frecuencia inferior (Hz)
-fc_high = 55;   % Frecuencia superior (Hz)
-order_bp = 4;   % Orden del filtro
-
-% Normalizar frecuencias
-Wn = [fc_low fc_high]/(fs/2);
-
-% Diseñar filtro Butterworth pasabanda
-[b_bp, a_bp] = butter(order_bp, Wn, 'bandpass');
-
-% Aplicar filtro
-y_bp = filtfilt(b_bp, a_bp, x);  % Filtrado de fase cero
-
-subplot(4,3,7);
-plot(t(1:800), y_bp(1:800), 'g', 'LineWidth', 1.5);
-grid on;
-title('Filtro Pasabanda Butterworth en 50Hz');
-xlabel('Tiempo (s)');
-ylabel('Amplitud');
-
-% FFT del filtro pasabanda
-Y_bp = fft(y_bp);
-
-subplot(4,3,8);
-plot(f(1:N/2), abs(Y_bp(1:N/2))/N, 'g', 'LineWidth', 1.5);
-grid on;
-title('Espectro - Pasabanda 50Hz');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud');
-xlim([0 300]);
-
-% Respuesta en frecuencia
-[H_bp, w_bp] = freqz(b_bp, a_bp, 1024, fs);
-
-subplot(4,3,9);
-plot(w_bp, 20*log10(abs(H_bp)), 'g', 'LineWidth', 1.5);
-grid on;
-title('Respuesta en Frecuencia - Pasabanda');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud (dB)');
-xlim([0 300]);
+[b_lp, a_lp] = butter(4, 55/(fs/2), 'low');
+y_lp = filtfilt(b_lp, a_lp, y_comb);
 
 % =========================================================================
-% 5. FILTRO PASO BAJO DE ORDEN 1 (Método Manual)
+% 8. FFTs
 % =========================================================================
-fc_lp = 120;  % Frecuencia de corte (Hz)
-wc_lp = 2*pi*fc_lp/fs;
+N = length(x_5v);
+f = (0:N-1)*(fs/N);
 
-% Coeficientes usando la transformación bilineal
-alpha_lp = wc_lp/(1 + wc_lp);
-b0_lp = alpha_lp;
-b1_lp = 0;
-a1_lp = -(1 - alpha_lp);
-
-% Implementación manual del filtro
-y_lp = zeros(size(x));
-w_lp = zeros(size(x));
-
-for n = 2:length(x)
-    w_lp(n) = x(n) - a1_lp*w_lp(n-1);
-    y_lp(n) = b0_lp*w_lp(n) + b1_lp*w_lp(n-1);
-end
-
-% Convertir a formato estándar para freqz
-b_lp_std = [b0_lp, b1_lp];
-a_lp_std = [1, a1_lp];
-
-subplot(4,3,10);
-plot(t(1:800), y_lp(1:800), 'm', 'LineWidth', 1.5);
-grid on;
-title('Filtro Paso Bajo Orden 1 (fc = 120Hz)');
-xlabel('Tiempo (s)');
-ylabel('Amplitud');
-
-% FFT del filtro paso bajo
-Y_lp = fft(y_lp);
-
-subplot(4,3,11);
-plot(f(1:N/2), abs(Y_lp(1:N/2))/N, 'm', 'LineWidth', 1.5);
-grid on;
-title('Espectro - Paso Bajo');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud');
-xlim([0 300]);
-
-% Respuesta en frecuencia
-[H_lp, w_lp_freq] = freqz(b_lp_std, a_lp_std, 1024, fs);
-
-subplot(4,3,12);
-plot(w_lp_freq, 20*log10(abs(H_lp)), 'm', 'LineWidth', 1.5);
-grid on;
-title('Respuesta en Frecuencia - Paso Bajo');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud (dB)');
-xlim([0 400]);
+Xmulti = fft(x_multitono);
+X50    = fft(x_50);
+Xsum   = fft(x_5v);
+Xcomb  = fft(y_comb);
+Xlp    = fft(y_lp);
 
 % =========================================================================
-% 6. FILTRO PASO ALTO DE ORDEN 1 (Método Manual)
+% 9. GRÁFICAS – TODAS EN UNA SOLA VENTANA
 % =========================================================================
-fc_hp = 180;  % Frecuencia de corte (Hz)
-wc_hp = 2*pi*fc_hp/fs;
+figure('Position',[50 50 1400 900])
 
-% Coeficientes para filtro paso alto
-alpha_hp = 1/(1 + wc_hp);
-b0_hp = alpha_hp;
-b1_hp = -alpha_hp;
-a1_hp = -(1 - wc_hp)/(1 + wc_hp);
+% Multitono original
+subplot(5,2,1)
+plot(t(1:800), x_multitono(1:800),'k'); grid on
+title('Multitono original (offset 3 V)')
+ylabel('Voltaje [V]')
 
-% Implementación manual
-y_hp = zeros(size(x));
-w_hp = zeros(size(x));
+subplot(5,2,2)
+plot(f(1:N/2), abs(Xmulti(1:N/2))/N,'k'); grid on
+xlim([0 600])
+title('Espectro Multitono')
 
-for n = 2:length(x)
-    w_hp(n) = x(n) - a1_hp*w_hp(n-1);
-    y_hp(n) = b0_hp*w_hp(n) + b1_hp*w_hp(n-1);
-end
+% Seno 50 Hz
+subplot(5,2,3)
+plot(t(1:800), x_50(1:800),'b'); grid on
+title('Seno 50 Hz (offset 0 V)')
+ylabel('Voltaje [V]')
 
-% Convertir a formato estándar
-b_hp_std = [b0_hp, b1_hp];
-a_hp_std = [1, a1_hp];
+subplot(5,2,4)
+plot(f(1:N/2), abs(X50(1:N/2))/N,'b'); grid on
+xlim([0 600])
+title('Espectro Seno 50 Hz')
 
-% =========================================================================
-% 7. FILTRO PASO ALTO - COMPLETAR ANÁLISIS
-% =========================================================================
-Y_hp = fft(y_hp);
-[H_hp, w_hp_freq] = freqz(b_hp_std, a_hp_std, 1024, fs);
+% Suma acondicionada
+subplot(5,2,5)
+plot(t(1:800), x_5v(1:800),'m'); grid on
+title('Suma acondicionada (0–5 V)')
+ylabel('Voltaje [V]')
 
-% =========================================================================
-% 8. GRÁFICA COMBINADA: SEÑAL ORIGINAL + TODOS LOS FILTROS
-% =========================================================================
-figure('Position', [150, 150, 1400, 700]);
+subplot(5,2,6)
+plot(f(1:N/2), abs(Xsum(1:N/2))/N,'m'); grid on
+xlim([0 600])
+title('Espectro de la suma')
 
-% Tiempo
-subplot(2,2,1);
-hold on;
-plot(t(1:800), x(1:800), 'k', 'LineWidth', 2);
-plot(t(1:800), y_comb(1:800), 'r', 'LineWidth', 1.2);
-plot(t(1:800), y_bp(1:800), 'g', 'LineWidth', 1.2);
-plot(t(1:800), y_lp(1:800), 'm', 'LineWidth', 1.2);
-plot(t(1:800), y_hp(1:800), 'c', 'LineWidth', 1.2);
-grid on;
-legend('Original', 'Peine (sin 100Hz)', 'Pasabanda 50Hz', 'Paso Bajo', 'Paso Alto', ...
-       'Location', 'eastoutside');
-title(sprintf('Dominio del Tiempo: Señal Original (con %.0fHz) y Filtradas', f_seno));
-xlabel('Tiempo (s)');
-ylabel('Amplitud');
-hold off;
+% Filtro de peine
+subplot(5,2,7)
+plot(t(1:800), y_comb(1:800),'r'); grid on
+title('Salida filtro de peine')
+ylabel('Voltaje [V]')
 
-% Frecuencia
-subplot(2,2,2);
-hold on;
-plot(f(1:N/2), abs(X(1:N/2))/N, 'k', 'LineWidth', 2);
-plot(f(1:N/2), abs(Y_comb(1:N/2))/N, 'r', 'LineWidth', 1.5);
-plot(f(1:N/2), abs(Y_bp(1:N/2))/N, 'g', 'LineWidth', 1.5);
-plot(f(1:N/2), abs(Y_lp(1:N/2))/N, 'm', 'LineWidth', 1.5);
-plot(f(1:N/2), abs(Y_hp(1:N/2))/N, 'c', 'LineWidth', 1.5);
-grid on;
-legend('Original', 'Peine', 'Pasabanda 50Hz', 'Paso Bajo', 'Paso Alto', ...
-       'Location', 'northeast');
-title('Dominio de Frecuencia: Espectros');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud');
-xlim([0 300]);
-hold off;
+subplot(5,2,8)
+plot(f(1:N/2), abs(Xcomb(1:N/2))/N,'r'); grid on
+xlim([0 600])
+title('Espectro filtro de peine')
 
-% Respuesta en frecuencia de los filtros
-subplot(2,2,3);
-hold on;
-plot(w_comb, 20*log10(abs(H_comb)), 'r', 'LineWidth', 2);
-plot(w_bp, 20*log10(abs(H_bp)), 'g', 'LineWidth', 2);
-plot(w_lp_freq, 20*log10(abs(H_lp)), 'm', 'LineWidth', 2);
-plot(w_hp_freq, 20*log10(abs(H_hp)), 'c', 'LineWidth', 2);
-grid on;
-legend('Peine', 'Pasabanda 50Hz', 'Paso Bajo', 'Paso Alto', 'Location', 'southwest');
-title('Respuesta en Frecuencia de los Filtros');
-xlabel('Frecuencia (Hz)');
-ylabel('Magnitud (dB)');
-xlim([0 400]);
-ylim([-80 10]);
-hold off;
+% Pasa bajo
+subplot(5,2,9)
+plot(t(1:800), y_lp(1:800),'g'); grid on
+title('Salida filtro pasa bajo (50 Hz)')
+xlabel('Tiempo [s]')
+ylabel('Voltaje [V]')
 
-% Zoom en región de interés (0-300 Hz)
-subplot(2,2,4);
-hold on;
-plot(t(200:600), x(200:600), 'k', 'LineWidth', 1.5);
-plot(t(200:600), y_comb(200:600), 'r', 'LineWidth', 1);
-plot(t(200:600), y_bp(200:600), 'g', 'LineWidth', 1);
-plot(t(200:600), y_lp(200:600), 'm', 'LineWidth', 1);
-plot(t(200:600), y_hp(200:600), 'c', 'LineWidth', 1);
-grid on;
-legend('Original', 'Peine', 'Pasabanda 50Hz', 'Paso Bajo', 'Paso Alto', ...
-       'Location', 'eastoutside');
-title('Zoom Temporal (25-75 ms)');
-xlabel('Tiempo (s)');
-ylabel('Amplitud');
-hold off;
+subplot(5,2,10)
+plot(f(1:N/2), abs(Xlp(1:N/2))/N,'g'); grid on
+xlim([0 600])
+title('Espectro final (50 Hz)')
+xlabel('Frecuencia [Hz]')
 
 % =========================================================================
-% 9. INFORMACIÓN DEL SISTEMA
+% 10. IMPRESIÓN DE COEFICIENTES PARA ARDUINO
 % =========================================================================
-fprintf('\n========== CONFIGURACIÓN DE SEÑAL ==========\n');
-fprintf('Señal de entrada = Multitono + Senoidal\n');
-fprintf('  Frecuencias multitono: 50, 100, 150, 200, 250 Hz\n');
-fprintf('  Señal senoidal adicional:\n');
-fprintf('    - Frecuencia: %.0f Hz (múltiplo de 50, NO de 100)\n', f_seno);
-fprintf('    - Amplitud: %.1f V\n', A_seno);
-fprintf('    - Offset: %.1f V\n', offset);
+disp('=================================================')
+disp('COEFICIENTES PARA IMPLEMENTACIÓN EN ARDUINO')
+disp('=================================================')
 
-fprintf('\n========== COEFICIENTES DE FILTROS ==========\n');
-fprintf('\nFiltro Paso Bajo Orden 1:\n');
-fprintf('  b = [%.6f, %.6f]\n', b0_lp, b1_lp);
-fprintf('  a = [1, %.6f]\n', a1_lp);
+disp('--- FILTRO DE PEINE ---')
+disp('b_comb = ')
+disp(b_comb)
+disp('a_comb = ')
+disp(a_comb)
 
-fprintf('\nFiltro Paso Alto Orden 1:\n');
-fprintf('  b = [%.6f, %.6f]\n', b0_hp, b1_hp);
-fprintf('  a = [1, %.6f]\n', a1_hp);
-
-fprintf('\nFiltro Pasabanda Butterworth (orden %d):\n', order_bp);
-fprintf('  b = '); disp(b_bp);
-fprintf('  a = '); disp(a_bp);
-
-fprintf('\nFiltro de Peine:\n');
-fprintf('  Retardo M = %d muestras\n', M);
-fprintf('  Frecuencia eliminada = %d Hz (y sus múltiplos)\n', f0_comb);
-
-fprintf('=============================================\n\n');
+disp('--- FILTRO PASA BAJO BUTTERWORTH 4° ORDEN ---')
+disp('b_lp = ')
+disp(b_lp)
+disp('a_lp = ')
+disp(a_lp)
