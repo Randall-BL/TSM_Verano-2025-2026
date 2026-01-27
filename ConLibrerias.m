@@ -14,7 +14,7 @@ pkg load control;
 fs = 8000;              % Frecuencia de muestreo (Hz) - cumple Nyquist
 t = 0:1/fs:1;          % Vector de tiempo (1 segundo)
 
-% Frecuencias base
+% Frecuencias base del multitono
 f1 = 50;   % Hz
 f2 = 100;  % Hz
 f3 = 150;  % Hz
@@ -22,8 +22,19 @@ f4 = 200;  % Hz
 f5 = 250;  % Hz
 
 % Señal multitono: y = sin(2πf1t) + sin(2πf2t) + ... + sin(2πf5t)
-x = sin(2*pi*f1*t) + sin(2*pi*f2*t) + sin(2*pi*f3*t) + ...
-    sin(2*pi*f4*t) + sin(2*pi*f5*t);
+x_multitono = sin(2*pi*f1*t) + sin(2*pi*f2*t) + sin(2*pi*f3*t) + ...
+              sin(2*pi*f4*t) + sin(2*pi*f5*t);
+
+% Señal senoidal adicional: 1V, 0 offset, frecuencia = múltiplo de 50 (NO múltiplo de 100)
+% Usamos 150 Hz (múltiplo de 50, pero NO de 100)
+f_seno = 50;  % Hz - Cambia este valor a 50, 150, 250, 350, etc. (NO 100, 200, 300, 400)
+A_seno = 1;    % Amplitud 1V
+offset = 0;    % Offset 0
+
+x_seno = A_seno * sin(2*pi*f_seno*t) + offset;
+
+% SEÑAL DE ENTRADA FINAL = MULTITONO + SENOIDAL
+x = x_multitono + x_seno;
 
 % =========================================================================
 % 2. VISUALIZACIÓN DE SEÑAL ORIGINAL
@@ -33,7 +44,7 @@ figure('Position', [100, 100, 1400, 900]);
 subplot(4,3,1);
 plot(t(1:800), x(1:800), 'b', 'LineWidth', 1.5);
 grid on;
-title('Señal Multitono Original (primeros 100ms)');
+title(sprintf('Señal de Entrada: Multitono + Seno %.0fHz (primeros 100ms)', f_seno));
 xlabel('Tiempo (s)');
 ylabel('Amplitud');
 
@@ -45,7 +56,7 @@ f = (0:N-1)*(fs/N);
 subplot(4,3,2);
 plot(f(1:N/2), abs(X(1:N/2))/N, 'b', 'LineWidth', 1.5);
 grid on;
-title('Espectro de Frecuencia - Señal Original');
+title(sprintf('Espectro - Señal Original (con componente %.0fHz)', f_seno));
 xlabel('Frecuencia (Hz)');
 ylabel('Magnitud');
 xlim([0 300]);
@@ -240,7 +251,7 @@ plot(t(1:800), y_hp(1:800), 'c', 'LineWidth', 1.2);
 grid on;
 legend('Original', 'Peine (sin 100Hz)', 'Pasabanda 50Hz', 'Paso Bajo', 'Paso Alto', ...
        'Location', 'eastoutside');
-title('Dominio del Tiempo: Señal Original y Filtradas');
+title(sprintf('Dominio del Tiempo: Señal Original (con %.0fHz) y Filtradas', f_seno));
 xlabel('Tiempo (s)');
 ylabel('Amplitud');
 hold off;
@@ -294,11 +305,17 @@ xlabel('Tiempo (s)');
 ylabel('Amplitud');
 hold off;
 
-
-
 % =========================================================================
 % 9. INFORMACIÓN DEL SISTEMA
 % =========================================================================
+fprintf('\n========== CONFIGURACIÓN DE SEÑAL ==========\n');
+fprintf('Señal de entrada = Multitono + Senoidal\n');
+fprintf('  Frecuencias multitono: 50, 100, 150, 200, 250 Hz\n');
+fprintf('  Señal senoidal adicional:\n');
+fprintf('    - Frecuencia: %.0f Hz (múltiplo de 50, NO de 100)\n', f_seno);
+fprintf('    - Amplitud: %.1f V\n', A_seno);
+fprintf('    - Offset: %.1f V\n', offset);
+
 fprintf('\n========== COEFICIENTES DE FILTROS ==========\n');
 fprintf('\nFiltro Paso Bajo Orden 1:\n');
 fprintf('  b = [%.6f, %.6f]\n', b0_lp, b1_lp);
@@ -314,6 +331,6 @@ fprintf('  a = '); disp(a_bp);
 
 fprintf('\nFiltro de Peine:\n');
 fprintf('  Retardo M = %d muestras\n', M);
-fprintf('  Frecuencia eliminada = %d Hz\n', f0_comb);
+fprintf('  Frecuencia eliminada = %d Hz (y sus múltiplos)\n', f0_comb);
 
 fprintf('=============================================\n\n');
