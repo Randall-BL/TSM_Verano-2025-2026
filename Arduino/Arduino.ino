@@ -103,13 +103,14 @@ void loop() {
   int valorADC = analogRead(pinADC);
   float x_entrada = (valorADC / (float)adcResolution) * Vref;
   
-  // Aplicar filtros de forma individual
+  // Aplicar filtro de peine primero
   float y_peine = filtro_peine(x_entrada);
-  float y_bajo = filtro_pasaBajo(y_peine);
-  float y_alta = filtro_pasaAltas(x_entrada);
   
-  // y_final: Peine + Pasa Bajas (extrae 50 Hz)
-  float y_final = y_bajo;
+  // Aplicar pasa bajas al peine (para extraer 50 Hz)
+  float y_final = filtro_pasaBajo(y_peine);
+  
+  // Aplicar pasa altas al peine (para extraer multitono)
+  float y_alta = filtro_pasaAltas(y_peine);
   
   // Enviar datos por serial
   Serial.print(x_entrada, 4);
