@@ -4,7 +4,7 @@
  * Visualización: Entrada | Peine | Pasa-bajo | Pasa-altas
  * Filtro de Peine (100 Hz)
  * Filtro Pasa Bajo Butterworth 3º orden (50 Hz)
- * Filtro Pasa Altas Butterworth 3º orden (Multitono)
+ * Filtro Pasa Altas Butterworth 6º orden (Multitono)
  */
 #define FS 2500
 #define ADC_PIN A0
@@ -38,22 +38,28 @@ float x_lp[4] = {0, 0, 0, 0};
 float y_lp[4] = {0, 0, 0, 0};
 
 // =================================================
-// FILTRO PASA ALTAS BUTTERWORTH 3º ORDEN
+// FILTRO PASA ALTAS BUTTERWORTH 6º ORDEN
 // =================================================
-const float b_hp[4] = {
-  0.9391,
- -2.8173,
-  2.8173,
- -0.9391
+const float b_hp[7] = {
+  0.8857,
+ -5.3140,
+  13.2851,
+ -17.7135,
+  13.2851,
+ -5.3140,
+  0.8857
 };
-const float a_hp[4] = {
+const float a_hp[7] = {
   1.0000,
- -2.8744,
-  2.7565,
- -0.8819
+ -5.7572,
+  13.8155,
+ -17.6874,
+  12.7416,
+ -4.8969,
+  0.7844
 };
-float x_hp[4] = {0, 0, 0, 0};
-float y_hp[4] = {0, 0, 0, 0};
+float x_hp[7] = {0, 0, 0, 0, 0, 0, 0};
+float y_hp[7] = {0, 0, 0, 0, 0, 0, 0};
 
 unsigned long Ts_us;
 
@@ -104,8 +110,8 @@ void loop() {
       - a_lp[3]*y_lp[3];
     float y_final = y_lp[0];
     
-    // 4. FILTRO PASA ALTAS (aplicado al peine)
-    for (int i = 3; i > 0; i--) {
+    // 4. FILTRO PASA ALTAS 6º ORDEN (aplicado al peine)
+    for (int i = 6; i > 0; i--) {
       x_hp[i] = x_hp[i-1];
       y_hp[i] = y_hp[i-1];
     }
@@ -114,10 +120,16 @@ void loop() {
         b_hp[0]*x_hp[0] +
         b_hp[1]*x_hp[1] +
         b_hp[2]*x_hp[2] +
-        b_hp[3]*x_hp[3]
+        b_hp[3]*x_hp[3] +
+        b_hp[4]*x_hp[4] +
+        b_hp[5]*x_hp[5] +
+        b_hp[6]*x_hp[6]
       - a_hp[1]*y_hp[1]
       - a_hp[2]*y_hp[2]
-      - a_hp[3]*y_hp[3];
+      - a_hp[3]*y_hp[3]
+      - a_hp[4]*y_hp[4]
+      - a_hp[5]*y_hp[5]
+      - a_hp[6]*y_hp[6];
     float y_alta = y_hp[0];
     
     // 5. SALIDA PWM (usando pasa bajo)
