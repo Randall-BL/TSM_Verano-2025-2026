@@ -1,6 +1,7 @@
 % =========================================================================
 % Proyecto TDM – Simulación completa con coeficientes para Arduino
 % Multitono + 50 Hz | Acondicionamiento 0–5 V
+% FILTRO PASA ALTAS para extraer multitono
 % =========================================================================
 clear all; close all; clc;
 pkg load signal;
@@ -39,7 +40,7 @@ x_5v(x_5v > 5) = 5;
 x_5v(x_5v < 0) = 0;
 
 % =========================================================================
-% 6. FILTRO DE PEINE
+% 6. FILTRO DE PEINE (extrae 50 Hz)
 % =========================================================================
 M = fs/100;
 b_comb = 0.5 * [1 zeros(1,M-1) -1];
@@ -48,10 +49,11 @@ a_comb = 1;
 y_comb = filter(b_comb, a_comb, x_5v);
 
 % =========================================================================
-% 7. FILTRO PASA BAJO (50 Hz) – ORDEN 3
+% 7. FILTRO PASA ALTAS (extrae multitono) – ORDEN 3
 % =========================================================================
-[b_lp, a_lp] = butter(3, 55/(fs/2), 'low');
-y_lp = filtfilt(b_lp, a_lp, y_comb);
+fc_hp = 80;  % Frecuencia de corte en Hz (por encima de 50 Hz, por debajo de 100 Hz)
+[b_hp, a_hp] = butter(3, fc_hp/(fs/2), 'high');
+y_hp = filtfilt(b_hp, a_hp, x_5v);
 
 % =========================================================================
 % 8. FFTs
@@ -63,7 +65,7 @@ Xmulti = fft(x_multitono);
 X50    = fft(x_50);
 Xsum   = fft(x_5v);
 Xcomb  = fft(y_comb);
-Xlp    = fft(y_lp);
+Xhp    = fft(y_hp);
 
 % =========================================================================
 % 9. GRÁFICAS
@@ -77,6 +79,7 @@ title('Multitono original (offset 3 V)')
 subplot(5,2,2)
 plot(f(1:N/2), abs(Xmulti(1:N/2))/N,'k'); grid on
 xlim([0 600])
+title('FFT Multitono')
 
 subplot(5,2,3)
 plot(t(1:800), x_50(1:800),'b'); grid on
@@ -85,6 +88,7 @@ title('Seno 50 Hz')
 subplot(5,2,4)
 plot(f(1:N/2), abs(X50(1:N/2))/N,'b'); grid on
 xlim([0 600])
+title('FFT 50 Hz')
 
 subplot(5,2,5)
 plot(t(1:800), x_5v(1:800),'m'); grid on
@@ -93,22 +97,25 @@ title('Suma acondicionada (0–5 V)')
 subplot(5,2,6)
 plot(f(1:N/2), abs(Xsum(1:N/2))/N,'m'); grid on
 xlim([0 600])
+title('FFT Suma')
 
 subplot(5,2,7)
 plot(t(1:800), y_comb(1:800),'r'); grid on
-title('Filtro de peine')
+title('Filtro de peine (extrae 50 Hz)')
 
 subplot(5,2,8)
 plot(f(1:N/2), abs(Xcomb(1:N/2))/N,'r'); grid on
 xlim([0 600])
+title('FFT Peine')
 
 subplot(5,2,9)
-plot(t(1:800), y_lp(1:800),'g'); grid on
-title('Salida pasa bajo (3er orden)')
+plot(t(1:800), y_hp(1:800),'g'); grid on
+title('Salida pasa altas (extrae multitono, 3er orden)')
 
 subplot(5,2,10)
-plot(f(1:N/2), abs(Xlp(1:N/2))/N,'g'); grid on
+plot(f(1:N/2), abs(Xhp(1:N/2))/N,'g'); grid on
 xlim([0 600])
+title('FFT Pasa Altas')
 
 % =========================================================================
 % 10. COEFICIENTES PARA ARDUINO
@@ -123,8 +130,8 @@ disp(b_comb)
 disp('a_comb = ')
 disp(a_comb)
 
-disp('--- FILTRO PASA BAJO BUTTERWORTH 3° ORDEN ---')
-disp('b_lp = ')
-disp(b_lp)
-disp('a_lp = ')
-disp(a_lp)
+disp('--- FILTRO PASA ALTAS BUTTERWORTH 3° ORDEN ---')
+disp('b_hp = ')
+disp(b_hp)
+disp('a_hp = ')
+disp(a_hp)
